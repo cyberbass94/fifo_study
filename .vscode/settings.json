@@ -1,0 +1,10 @@
+{
+  "[vhdl]": {
+    "editor.defaultFormatter": "teros-technology.teroshdl",
+    "editor.formatOnSave": true
+  },
+  "files.associations": {
+    "*.vhd": "vhdl",
+    "*.vhdl": "vhdl"
+  }
+}

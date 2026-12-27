@@ -1,0 +1,12 @@
+#create_clock -period 5.000 -name 200MHz_mpsoc_plclk0 -waveform {0.000 2.500} -add [get_pins {design_1_i/zynq_ultra_ps_e_0/U0/PS8_i/PLCLK[0]}]
+#create_clock -period 10.000 -name 100Mhz_clkwizard_clk0 -waveform {0.000 5.000} -add [get_nets -hierarchical *clk_wiz*]
+
+set_property IOSTANDARD LVCMOS18 [get_ports {leds[1]}]
+set_property IOSTANDARD LVCMOS18 [get_ports {leds[0]}]
+set_property PACKAGE_PIN F8 [get_ports {leds[0]}]
+set_property PACKAGE_PIN E8 [get_ports {leds[1]}]
+set_false_path -reset_path -to [get_ports *]
+set_property C_CLK_INPUT_FREQ_HZ 300000000 [get_debug_cores dbg_hub]
+set_property C_ENABLE_CLK_DIVIDER false [get_debug_cores dbg_hub]
+set_property C_USER_SCAN_CHAIN 1 [get_debug_cores dbg_hub]
+connect_debug_port dbg_hub/clk [get_nets clk_signal]

@@ -1,126 +1,128 @@
-# From FIFOs to DOOM on the KR260: The Complete Digital Design Roadmap
+# FIFO to DOOM: Digital Design & Computer Architecture on AMD Kria KR260
 
-**FIFOs are the gateway drug to professional digital design.** Master FIFOs, and you naturally master:
-1. Pipelining, flow control, and backpressure (ready/valid handshakes).
-2. Clock Domain Crossing (CDC), metastability, MTBF, and Gray codes.
-3. Memory primitives (BRAM, UltraRAM, Distributed RAM) and address decoding.
-4. Comprehensive, self-checking verification and race-condition analysis.
-
-This roadmap is organized around a **Behavioral-First Re-learning Strategy**: rather than getting bogged down in low-level Xilinx silicon primitives, you build the concepts cleanly from scratch in portable HDL first, verify them, and then connect them to hardware primitives, UART, and custom CPU.
+*From First-Principles Clock Domain Crossing to a Pipelined RISC-V SoC Running Bare-Metal DOOM*
 
 ---
 
-## Phase 1: The "Build From Scratch" FIFO Curriculum (Behavioral First)
+## 1. Project Vision & Philosophy
+
+Modern embedded software engineers frequently treat hardware as a black box: memory is an infinite flat array, caches are invisible, and bus transactions happen magically. This project inverts that paradigm. 
+
+The goal of this repository is to systematically master digital design and computer architecture from first principles, culminating in a custom **RV32IM RISC-V microprocessor synthesized on the AMD Kria KR260 Robotics Starter Kit (Zynq UltraScale+ xck26 MPSoC)** capable of running **bare-metal DOOM**.
+
+```mermaid
+flowchart LR
+    A["Phase 1: FIFOs & CDC"] --> B["Phase 2: AXI4-Lite UART"]
+    B --> C["Phase 3: RV32IM CPU Core"]
+    C --> D["Phase 4: Caches & Memory"]
+    D --> E["Phase 5: Video & Peripherals"]
+    E --> F["Phase 6: Bare-Metal DOOM"]
+```
+
+### Why Start with FIFOs?
+First-In First-Out (FIFO) buffers are the quintessential microarchitecture primitive. Mastering them forces the resolution of fundamental digital design challenges:
+1. **Pipelining & Backpressure:** Flow control, skid buffers, and latency compensation.
+2. **Clock Domain Crossing (CDC):** Metastability, MTBF, Gray-code pointer mathematics, and bus synchronization.
+3. **Memory Primitives:** Dual-port SRAM inference vs. hard vendor primitives (Distributed LUTRAM vs. BRAM vs. UltraRAM).
+4. **Verification Discipline:** Corner-case stress testing, race conditions, and self-checking testbenches.
+
+---
+
+## 2. Engineering Methodology & Coding Philosophy
+
+To ensure deep learning and maintain high engineering standards, this project follows three strict development rules:
+
+* **Behavioral-First Inference:** All logic, datapath, and memory structures are authored in clean, portable, vendor-neutral VHDL. Synthesis tools (Vivado) infer BRAM or Distributed RAM automatically. Hard vendor primitives are consulted strictly as post-implementation references.
+* **Independent Implementation:** Specifications, interface contracts, and edge cases are established upfront; RTL, testbenches, and drivers are built and verified from scratch.
+* **Test-Driven Verification:** No module is synthesized until its self-checking testbench passes rigorous randomized burst testing and corner-case stress sweeps.
+
+---
+
+## 3. Hardware Platform: AMD Kria KR260
+
+* **Device:** AMD Zynq UltraScale+ MPSoC (`xck26-sfvc784-2LV-c`)
+* **Programmable Logic (PL):** 256K System Logic Cells, 144 Block RAMs (36 Kb each), 64 UltraRAMs (288 Kb each), 1,248 DSP48E2 slices.
+* **Processing System (PS):** Quad-core ARM Cortex-A53, Dual-core ARM Cortex-R5F, 4 GB 64-bit DDR4 memory controller.
+* **Target Toolchain:** Vivado 2024.2+ / GHDL / Cocotb.
+
+---
+
+## 4. Phase 0: Hardware Baseline & Read-Only Reference Code
+
+The initial repository contains structural explorations of UltraScale+ primitives. These serve as a **read-only hardware reference** when optimizing timing and area in later phases:
+
+* `ramb18e2_fifo_standard.vhd`: UltraScale+ `RAMB18E2` primitive instantiation using dedicated vertical cascade paths (`CASDIN`/`CASDOUT`, `CASDOMUX`) in 18-bit mode.
+* `dual_port_ram_w32_d2048.vhd`: Cascaded 4-BRAM array achieving $2048 \times 32$-bit dual-port memory via width and depth expansion.
+* `bit2gray.vhd`: Parameterized combinatorial Binary-to-Gray converter.
+* `fifo_w32_d2048.vhd`: Asynchronous dual-clock FIFO core with 2-stage synchronizers and `ASYNC_REG` attributes.
+* `axi4s_fifo_w32_d2048.vhd`: AXI4-Stream handshake wrapper with early First-Word Fall-Through (FWFT) state logic.
+
+---
+
+## 5. Phase 1: First-Principles FIFO & CDC Curriculum
 
 ```mermaid
 flowchart TD
-    S1["1.1 Behavioral Sync FIFO (sync_fifo.vhd)"] --> S2["1.2 FWFT & Skid Buffer (skid_buffer.vhd)"]
-    S2 --> S3["1.3 Behavioral Async FIFO (async_fifo.vhd)"]
-    S3 --> S4["1.4 Self-Checking Testbench (tb_fifo.vhd)"]
-    S4 --> S5["1.5 Map to RAMB18E2 Primitives & XDC Constraints"]
+    M1["1.1 Behavioral Synchronous FIFO"] --> M2["1.2 FWFT & Skid Buffering"]
+    M2 --> M3["1.3 Asynchronous Dual-Clock FIFO"]
+    M3 --> M4["1.4 Self-Checking Verification Suite"]
+    M4 --> M5["1.5 Silicon Primitive Mapping & XDC Timing"]
 ```
 
-### 1.1 Step 1: Pure Behavioral Synchronous FIFO (`sync_fifo.vhd`)
-*No CDC distractions. Master pointer wrapping, counter tracking, and memory inference.*
-
-* **Behavioral Dual-Port Memory:** Use inferable VHDL rather than vendor primitives:
+### 1.1 Behavioral Synchronous FIFO (`sync_fifo.vhd`)
+* **Objective:** Clean single-clock FIFO with zero CDC distractions.
+* **Memory Architecture:** Inferable dual-port RAM:
   ```vhdl
-  type mem_t is array (0 to DEPTH - 1) of std_logic_vector(DATA_WIDTH - 1 downto 0);
+  type mem_t is array (0 to 2**ADDR_WIDTH - 1) of std_logic_vector(DATA_WIDTH - 1 downto 0);
   signal mem : mem_t;
   ```
-  Vivado will automatically infer Distributed RAM (LUTRAM) for shallow depths or Block RAM for deeper configurations without manual primitive instantiation.
-* **Natural Pointer Wrapping:** For depth $2^N$, use unsigned counters of width $N$. Let natural integer overflow handle wrapping from $(2^N - 1) \to 0$.
-* **Occupancy Counter:** Maintain an internal `count` register (range $0$ to $\text{DEPTH}$):
-  * Write only $\to \text{count} \leftarrow \text{count} + 1$
-  * Read only $\to \text{count} \leftarrow \text{count} - 1$
-  * Simultaneous Read + Write $\to \text{count} \text{ holds value}$
-* **Boundary Flags & Watermarks:**
-  * `empty <= '1' when count = 0 else '0';`
-  * `full  <= '1' when count = DEPTH else '0';`
-  * `almost_empty <= '1' when count <= ALMOST_EMPTY_THRESH else '0';`
-  * `almost_full  <= '1' when count >= (DEPTH - ALMOST_FULL_THRESH) else '0';`
-* **Corner-Case Analysis:** What happens when `wr_en` and `rd_en` assert simultaneously when the FIFO is completely empty? (Write succeeds, read fails or requires write-through bypass logic).
+* **Pointer Arithmetic:** Power-of-2 depth with natural modulo integer wrapping.
+* **Tracking & Flags:**
+  * Synchronous `count` register (increments on write, decrements on read, holds on simultaneous read+write).
+  * Status flags: `empty`, `full`, `almost_empty`, `almost_full`.
+* **Corner-Case Behavior:** Collision handling for simultaneous write and read when full or empty.
 
----
+### 1.2 First-Word Fall-Through (FWFT) & Skid Buffering (`sync_fifo_fwft.vhd`, `skid_buffer.vhd`)
+* **Objective:** Eliminate synchronous SRAM 1-cycle read latency for streaming interfaces.
+* **FWFT Engine:** Prefetch the head of the queue into an output register as soon as the memory is non-empty.
+* **Skid Buffer (Register Slice):** Implement a 2-stage ping-pong register slice that fully decouples `TREADY` and `TVALID` paths, breaking long combinatorial timing paths while delivering 100% throughput with zero bubble cycles.
 
-### 1.2 Step 2: Standard Latency vs. First-Word Fall-Through (FWFT) & Skid Buffering
-*Understand memory read latency and why stream protocols require zero-latency head-of-queue.*
+### 1.3 Asynchronous Dual-Clock FIFO (`async_fifo.vhd`)
+* **Objective:** Safe, robust communication across independent, asynchronous clock domains.
+* **The Glitch Hazard:** Why multi-bit binary counters must never cross clock boundaries (e.g., $7 \to 8$ toggles all bits; intermediate states cause spurious transitions).
+* **$(N+1)$-bit Gray Pointer Architecture:**
+  * For depth $2^N$, pointers are $(N+1)$ bits.
+  * Bit $[N]$ serves as the **Lap / Wrap Bit**.
+  * Gray conversion ensures only a single bit changes per transaction ($G_i = B_i \oplus B_{i+1}$).
+* **Full & Empty Conditions in Gray Domain:**
+  * **Empty:** $\text{rd\_ptr\_gray} == \text{wr\_ptr\_gray\_sync}$
+  * **Full:** Lower bits match, MSB and 2nd MSB are inverted:
+    $$\text{wr\_ptr}(N) \neq \text{rd\_ptr\_sync}(N) \land \text{wr\_ptr}(N-1) \neq \text{rd\_ptr\_sync}(N-1) \land \text{wr\_ptr}[N-2:0] == \text{rd\_ptr\_sync}[N-2:0]$$
+* **Pessimistic Safety:** The write domain sees a delayed read pointer (safe against overflow); the read domain sees a delayed write pointer (safe against underflow).
 
-* **The Problem:** Synchronous BRAM has at least 1 clock cycle of read latency ($N \to N+1$). In stream protocols (like AXI4-Stream), the consumer expects `TDATA` to be valid *at the same moment* `TVALID` is high, not 1 cycle later.
-* **Approach A: FWFT State Machine (`sync_fifo_fwft.vhd`):**
-  * Prefetch the first word into an output register as soon as the FIFO is non-empty.
-  * When consumer reads, immediately trigger a read from the internal RAM to refill the output register.
-* **Approach B: The Skid Buffer (Register Slice):**
-  * A 2-register ping-pong buffer that decouples `TREADY` and `TVALID` paths.
-  * Allows registering both data and control lines, breaking long combinatorial timing paths while providing 100% sustained throughput with zero bubble cycles.
-
----
-
-### 1.3 Step 3: Pure Behavioral Asynchronous FIFO (`async_fifo.vhd`)
-*The leap to multi-clock domains. Why binary counters fail and how Gray codes fix it.*
-
-* **Why an Occupancy Counter is Forbidden across Clock Domains:**
-  * In an asynchronous FIFO (`clk_wr` and `clk_rd` are unrelated), you **cannot** share a `count` integer.
-  * Passing a multi-bit binary counter across clock domains causes catastrophic transition glitches: e.g., transitioning from $7$ (`0111`) to $8$ (`1000`) flips all 4 bits. If the receiving clock captures during this transition, it might sample `0000`, `1111`, or any random intermediate code.
-* **The $(N+1)$-bit Pointer Architecture:**
-  * For depth $2^N$, pointers are $(N+1)$ bits wide.
-  * Bits $[N-1:0]$ address the RAM.
-  * Bit $[N]$ is the **Lap / Wrap Bit** (tracks whether the write pointer has wrapped around the buffer relative to the read pointer).
-* **Gray Code Properties:**
-  * $G_i = B_i \oplus B_{i+1}$.
-  * Only **one bit toggles** per pointer increment.
-  * If a 2-FF synchronizer samples during a Gray transition, it will resolve either to the old value or the new value—**never** an invalid intermediate state!
-* **The Full and Empty Derivation in Gray Space:**
-  * **Empty:** Read Gray pointer matches synchronized Write Gray pointer:
-    $$\text{empty} = (rd\_ptr\_gray == wr\_ptr\_gray\_cdc2)$$
-  * **Full:** The pointers match in all lower bits, but MSB and 2nd MSB are inverted:
-    $$\text{full} = (wr\_ptr(N) \neq rd\_ptr\_cdc(N)) \land (wr\_ptr(N-1) \neq rd\_ptr\_cdc(N-1)) \land (wr\_ptr[N-2:0] == rd\_ptr\_cdc[N-2:0])$$
-* **The Pessimistic Flag Rule:**
-  * Write domain sees a delayed read pointer $\to$ may think FIFO is fuller than it is, never emptier $\to$ **100% safe against overflow**.
-  * Read domain sees a delayed write pointer $\to$ may think FIFO is emptier than it is, never fuller $\to$ **100% safe against underflow**.
-
----
-
-### 1.4 Step 4: Self-Checking Testbench & Verification (`tb_fifo.vhd`)
-*Leave waveform inspection behind; automate verification like a silicon validation engineer.*
-
+### 1.4 Automated Self-Checking Verification (`tb_fifo.vhd`)
+* **Objective:** Comprehensive automated test suite without manual waveform inspection.
 * **Testbench Architecture:**
-  * **Driver Process:** Pushes randomized data words with bursty, irregular write enable intervals.
-  * **Monitor & Checker Process:** Pops data with independent random delays on a different clock frequency.
-  * **Golden Model (Scoreboard Queue):** A VHDL-2008 queue or protected type tracking expected words.
-* **CDC Corner Stress Scenarios:**
-  * Wr clock at 200 MHz, Rd clock at 10 MHz (Fast Write, Slow Read $\to$ stress full condition).
-  * Wr clock at 10 MHz, Rd clock at 200 MHz (Slow Write, Fast Read $\to$ stress empty condition).
-  * Rapid asynchronous reset asserting while active write/read bursts are underway.
+  * Randomized transaction generator with bursty write/read intervals.
+  * Scoreboard model (golden FIFO queue) verifying data ordering and integrity.
+  * Frequency ratio stress sweeps: Fast Write / Slow Read (200 MHz vs. 10 MHz) and Slow Write / Fast Read (10 MHz vs. 200 MHz).
+  * Asynchronous reset stress testing during active traffic.
+
+### 1.5 Silicon Primitive Mapping & XDC Timing Constraints
+* **Objective:** Bridge behavioral code to UltraScale+ silicon reality.
+* Compare behavioral synthesis results with [ramb18e2_fifo_standard.vhd](file:///home/kylie/repos/fifo_study/ramb18e2_fifo_standard.vhd).
+* Define essential Vivado CDC timing constraints:
+  ```tcl
+  set_max_delay -from [get_cells wr_ptr_gray_reg*] -to [get_cells wr_ptr_gray_cdc1*] -datapath_only [get_property PERIOD [get_clocks clk_rd]]
+  set_bus_skew  -from [get_cells wr_ptr_gray_reg*] -to [get_cells wr_ptr_gray_cdc1*] 1.500
+  ```
 
 ---
 
-### 1.5 Step 5: Connecting Back to Your `RAMB18E2` Primitive Code
-Now that the architecture is deeply understood:
-1. Re-open [fifo_w32_d2048.vhd](file:///home/kylie/repos/fifo_study/fifo_w32_d2048.vhd) and [ramb18e2_fifo_standard.vhd](file:///home/kylie/repos/fifo_study/ramb18e2_fifo_standard.vhd).
-2. Observe how your behavioral dual-port RAM maps to the physical `RAMB18E2` primitive.
-3. Understand why vertical cascading saves LUT routing delay.
-4. Add the proper Vivado CDC constraints (`XDC`):
-   ```tcl
-   # Constrain Gray pointer crossing to 1 destination period, disable false path
-   set_max_delay -from [get_cells wr_ptr_gray_reg*] -to [get_cells wr_ptr_gray_cdc1*] -datapath_only [get_property PERIOD [get_clocks clk_rd]]
-   set_bus_skew  -from [get_cells wr_ptr_gray_reg*] -to [get_cells wr_ptr_gray_cdc1*] 1.500
-   ```
+## 6. Phase 2: AXI4-Lite UART Controller with Hardware FIFOs
 
----
+The bridge between isolated FIFO cores and a full processor is an **AXI4-Lite UART Controller**. This core serves as the serial debug console and keyboard input device for the future RISC-V SoC.
 
-## Phase 2: The Stepping Stone Project: AXI4-Lite UART with Hardware FIFOs
-
-> [!IMPORTANT]
-> The absolute best bridge between your FIFO experiments and a full CPU is an **AXI4-Lite UART Controller with TX and RX FIFOs**.
-
-### Why This Specific Project?
-1. **Direct FIFO Reuse:** You immediately embed your freshly built synchronous or asynchronous FIFOs as TX (transmit) and RX (receive) buffers.
-2. **Registers & Bus Protocols:** You implement an **AXI4-Lite Slave interface**, learning address decoding, write strobes, and read multiplexing.
-3. **Embedded Software Connection:** You write embedded C drivers to configure baud rates, check status flags, read RX characters, and write TX strings.
-4. **Future CPU Necessity:** When you build your RISC-V CPU in Phase 3, you will reuse this exact UART core as your serial console to print boot messages and receive player input!
-
-### Architecture of the UART Controller
 ```
                   AXI4-Lite Bus
                         │
@@ -134,7 +136,7 @@ Now that the architecture is deeply understood:
        ▼                                 │
 ┌──────────────┐                  ┌──────────────┐
 │  TX FIFO     │                  │  RX FIFO     │
-│ (axi4s/sync) │                  │ (axi4s/sync) │
+│ (Phase 1)    │                  │ (Phase 1)    │
 └──────┬───────┘                  └──────▲───────┘
        ▼                                 │
 ┌──────────────┐                  ┌──────────────┐
@@ -147,100 +149,133 @@ Now that the architecture is deeply understood:
 ```
 
 ### Module Specifications:
-1. **Baud Rate Generator:** Fractional or integer accumulator producing 16× oversampling ticks.
-2. **RX Receiver:** 16× oversampling state machine with 3-sample majority voting on the middle samples (7, 8, 9) to eliminate serial wire noise, detecting START, 8 DATA bits, and STOP. Writes incoming bytes into the RX FIFO.
-3. **TX Transmitter:** Reads bytes from the TX FIFO when not empty, formats START, 8 DATA bits, and STOP bit at the baud rate.
-4. **AXI4-Lite Register Map:**
-   - `0x00` - `DATA_REG`: Write $\to$ pushes to TX FIFO; Read $\to$ pops from RX FIFO.
-   - `0x04` - `STATUS_REG`: TX Full, TX Empty, RX Full, RX Empty, TX Count, RX Count.
-   - `0x08` - `CTRL_REG`: Loopback mode enable, FIFO resets, Interrupt enables.
-   - `0x0C` - `BAUD_DIV_REG`: Clock divisor for 115200 / 921600 baud.
-5. **Hardware Testing on KR260:**
-   - Map TXD/RXD pins to the KR260 PMOD connector or Raspberry Pi header.
-   - Connect a $5 USB-to-UART FTDI cable to your laptop.
-   - Run Python on your PC or minicom to send and receive full-duplex traffic at 921,600 baud!
+1. **Baud Rate Generator:** Fractional/integer divider generating 16× oversampling ticks for standards up to 921,600 baud.
+2. **RX Receiver:** 16× oversampling FSM with 3-sample majority voting on middle samples (7, 8, 9) for line-noise rejection; writes to the RX FIFO.
+3. **TX Transmitter:** Pulls data from the TX FIFO and frames START, 8 DATA bits, and STOP bit.
+4. **AXI4-Lite Register Interface:**
+   * `0x00` - `DATA_REG`: Write $\to$ TX FIFO; Read $\to$ RX FIFO.
+   * `0x04` - `STATUS_REG`: TX Full/Empty, RX Full/Empty, Watermark levels.
+   * `0x08` - `CTRL_REG`: FIFO software resets, loopback mode, interrupt enables.
+   * `0x0C` - `BAUD_DIV_REG`: Clock divider register.
+5. **Hardware Validation on KR260:** Connect to PMOD/Raspberry Pi header, verify bidirectional transfers via USB-UART FTDI cable.
 
 ---
 
-## Phase 3: The Grand Mission: RV32IM CPU from Scratch to DOOM
-
-Now comes the ultimate goal: designing your own microprocessor in HDL, mapping it to the KR260 FPGA, and playing DOOM.
+## 7. Phase 3: RV32IM CPU & SoC Architecture
 
 ```mermaid
 flowchart TD
-    M1["3.1 Single-Cycle RV32I"] --> M2["3.2 5-Stage Pipelined RV32I"]
-    M2 --> M3["3.3 M-Extension (Hardware Mul/Div DSP48E2)"]
-    M3 --> M4["3.4 Memory & AXI Bus Interconnect (PS DDR4)"]
-    M4 --> M5["3.5 Framebuffer & Video Display (Pixel FIFO)"]
-    M5 --> M6["3.6 Bare-Metal doomgeneric Port"]
+    M1["3.1 RV32I Base Pipeline Core"] --> M2["3.2 RV32M Hardware Mul/Div Extension"]
+    M2 --> M3["3.3 L1 I-Cache & AXI4 Burst Line-Fill Master"]
+    M3 --> M4["3.4 Video Display Subsystem (Pmod VGA or DPDMA)"]
+    M4 --> M5["3.5 Peripherals (Timer, Phase 2 UART, Interrupts)"]
+    M5 --> M6["3.6 Bare-Metal doomgeneric Software Port"]
 ```
 
-### 3.1 Step 1: The Core (RV32I Base Integer ISA)
-* **Start Single-Cycle:**
-  - Build the Program Counter (PC), 32-register Register File ($x_0$ tied to 0), ALU, Immediate Generator, and Control Decoder.
-  - Run the official RISC-V architectural tests (`riscv-tests`).
-* **Transform into a 5-Stage Pipeline:**
-  - Standard classic RISC pipeline: **IF (Fetch) $\to$ ID (Decode) $\to$ EX (Execute) $\to$ MEM (Memory) $\to$ WB (Writeback)**.
-  - Implement Hazard Detection & Forwarding Unit:
-    - Data forwarding from EX/MEM and MEM/WB to EX.
-    - Load-Use hazard stall (1 bubble).
-    - Branch prediction: simple static branch predictor (predict not taken) with pipeline flush on branch misprediction.
+### 3.1 RV32I Base Integer Pipeline Core
+* **Architecture:** Classic 5-stage RISC pipeline (**IF $\to$ ID $\to$ EX $\to$ MEM $\to$ WB**).
+* **Datapath:** 32-bit Program Counter, 32-register Register File ($x_0 = 0$), ALU, Immediate Generator, Control Decoder.
+* **Hazard & Forwarding Unit:**
+  * Full data forwarding (EX/MEM and MEM/WB $\to$ EX).
+  * Load-use hazard detection (single-cycle bubble insertion).
+  * Branch resolution in EX stage with pipeline squash on mispredict.
+* **Verification:** Run the official RISC-V architectural compliance test suite (`riscv-tests`).
 
-### 3.2 Step 2: Add RV32M Extension (Multiply/Divide)
-* DOOM uses fixed-point math (`fixed_t` = 16.16 bits) everywhere for 3D projections, texture mapping, and BSP rendering.
-* Pure software emulation of 32-bit multiplication and division will drop DOOM's framerate to < 2 FPS.
-* UltraScale+ on the KR260 contains hundreds of **DSP48E2** slices!
-  - Instantiate DSP48E2 for 1-cycle or 2-cycle pipelined multiplication (`MUL`, `MULH`, `MULHU`, `MULHSU`).
-  - Implement a 32-cycle restoring/non-restoring or radix-4 divider (`DIV`, `DIVU`, `REM`, `REMU`).
+### 3.2 RV32M Extension (Hardware Multiply & Divide)
+* DOOM relies heavily on 16.16 fixed-point math (`fixed_t`) for rendering and physics; software multiplication/division would degrade framerates below 1 FPS.
+* **Implementation:**
+  * Map `MUL`, `MULH`, `MULHU`, `MULHSU` to UltraScale+ **DSP48E2** slices (1- or 2-cycle latency).
+  * Implement iterative restoring/non-restoring or radix-4 divider for `DIV`, `DIVU`, `REM`, `REMU`.
 
-### 3.3 Step 3: Memory Subsystem & The DOOM Requirements
-DOOM has real memory requirements:
-* **Binary + WAD Size:** The shareware `DOOM1.WAD` is ~4.2 MB.
-* **Framebuffers:** 320×200 8-bit paletted = 64,000 bytes per frame (usually double buffered $\to$ 128 KB).
-* **Heap / Zone Memory:** At least 2 MB to 4 MB for sound, textures, sprites, nodes.
-* **Total RAM Needed:** ~8 MB minimum.
+### 3.3 DDR4 Memory Latency & L1 Instruction Caching
 
-#### Interfacing with KR260's 4 GB DDR4:
-* Implement an AXI4 Master interface on your RISC-V CPU.
-* Connect your CPU's AXI Master to the Zynq MPSoC `S_AXI_HPC0_FPD` or `S_AXI_HP0_FPD` slave port using Vivado IP Integrator.
-* Your homemade CPU now directly reads and writes the board's 4 GB DDR4 memory through the Processing System memory controller!
+> [!WARNING]
+> ### The DDR4 Interconnect Latency Penalty
+> Connecting an uncached, single-beat AXI4-Lite master directly to the Zynq MPSoC `S_AXI_HP0_FPD` slave port encounters the AXI Interconnect, QoS scheduler, and DDR4 controller. 
+> 
+> A single-beat read incurs **30 to 50+ clock cycles of latency**. Without caching, instruction fetch stalls balloon the CPU's CPI from $\sim 1.2$ to $>40$, crippling DOOM.
 
-### 3.4 Step 4: Graphics & Video Display Subsystem
-* Build a **VGA / DisplayPort Video Controller**:
-  - Pixel Clock Generator (e.g. 25.175 MHz for 640×480 @ 60Hz).
-  - Timing Generator: `H_SYNC`, `V_SYNC`, `H_BLANK`, `V_BLANK`.
-  - Framebuffer DMA Engine: Reads pixels from memory and streams them through—an **Asynchronous Pixel FIFO** crossing from the CPU/DDR clock domain to the pixel clock domain!
-  - Palette Lookup Table (CLUT): 256 entries of 18-bit/24-bit RGB values converting DOOM's 8-bit palette indices to full color.
-  - Scan Doubler: Doubles 320×200 pixels to 640×400 centered inside 640×480.
-  - Video Output: Use the KR260's built-in DisplayPort or a simple resistor-ladder VGA PMOD.
+#### Architectural Solution:
+1. **Direct-Mapped L1 Instruction Cache (I-Cache):**
+   * Size: 4 KB (or 8 KB), implemented in internal BRAM.
+   * Line Size: 16 bytes (4 words) or 32 bytes (8 words).
+   * 1-cycle hit latency to sustain 1 CPI instruction fetch.
+2. **AXI4 Burst Line-Fill Engine:**
+   * On a cache miss, issue an **INCR AXI4 burst read** (`ARLEN = 3` or `7`, 32-bit width) across `S_AXI_HP0_FPD`.
+   * Sequential burst beats amortize memory latency over the entire cache line.
+3. **Data Memory Path:**
+   * Uncached AXI read/write channel for loads and stores (or simple write-through cache) to maintain straightforward coherency.
 
-### 3.5 Step 5: Peripheral Checklist for DOOM
-1. **Timer (CLINT):** 64-bit microsecond counter. DOOM runs its internal game logic at 35 TICKS per second (`TICRATE = 35`).
-2. **UART Controller:** (The one you built in Phase 2!) Used for console outputs, debug printfs, and keyboard input over serial.
-3. **Interrupt Controller:** Simple timer and UART interrupt handler.
+### 3.4 Video Display Subsystem (KR260 Hardware Realities)
 
-### 3.6 Step 6: Software & Porting `doomgeneric`
-You run DOOM **bare-metal** (no OS required):
-1. Toolchain: Standard `riscv32-unknown-elf-gcc`.
-2. Minimal C Runtime: `crt0.s` (set up stack pointer `sp`, zero `.bss`, jump to `main`).
-3. Porting **`doomgeneric`**:
-   You only implement 5 functions in C:
-   - `DG_Init()`: Initialize video framebuffer address and UART.
-   - `DG_DrawFrame()`: Copy DOOM's 320x200 8-bit frame buffer to your hardware video display memory.
-   - `DG_SleepMs(uint32_t ms)`: Wait using your hardware timer.
-   - `DG_GetTicksMs()`: Read your 64-bit hardware timer in milliseconds.
-   - `DG_GetKey(int *pressed, unsigned char *key)`: Read keystrokes from your UART RX FIFO!
+> [!NOTE]
+> ### KR260 DisplayPort Routing
+> On the Kria KR260, the onboard DisplayPort connector is wired directly to the **Processing System (PS) GTR transceivers**, not to Programmable Logic (PL) I/O pins. To address this, two concrete hardware paths are defined:
+
+#### Path A: Pure PL Video via Digilent Pmod VGA
+* **Hardware:** Digilent Pmod VGA plugged into KR260 PMOD headers (J5/J6).
+* **Architecture:**
+  * 25.175 MHz pixel clock generator (640×480 @ 60 Hz standard).
+  * CRT timing controller (`H_SYNC`, `V_SYNC`, `H_BLANK`, `V_BLANK`).
+  * **Asynchronous Pixel Line FIFO:** Bridges the memory clock domain to the pixel clock domain.
+  * Color Lookup Table (CLUT): 256 entries $\times$ 12-bit RGB converting DOOM's 8-bit palette indices to color.
+  * Scan Doubler: Centers and upscales DOOM's native 320×200 resolution into 640×400 active video.
+
+#### Path B: Shared DDR4 Framebuffer + PS DisplayPort DMA (DPDMA)
+* **Hardware:** Onboard KR260 DisplayPort connector.
+* **Architecture:**
+  * CPU writes its $320 \times 200$ framebuffer into a reserved region in shared DDR4 memory.
+  * A lightweight PS standalone firmware routine configures the Zynq MPSoC **DisplayPort Controller (DPDMA)** to scan out this memory region over the GTR transceivers at 60 Hz.
+
+### 3.5 System Peripherals
+1. **Timer (CLINT):** 64-bit microsecond counter. DOOM drives game mechanics at 35 Hz (`TICRATE = 35`).
+2. **UART Console:** (Phase 2 core) Serial output for diagnostics and serial keyboard input.
+3. **Interrupt Controller:** Simple prioritized interrupt controller for timer ticks and UART events.
 
 ---
 
-## Your Starting Point Today
+## 8. Phase 4: Software Stack & Porting `doomgeneric`
 
-```mermaid
-flowchart LR
-    A["Create sync_fifo.vhd (Step 1.1)"] --> B["Create sync_fifo_fwft.vhd (Step 1.2)"]
-    B --> C["Create async_fifo.vhd (Step 1.3)"]
-    C --> D["Write tb_fifo.vhd (Step 1.4)"]
-```
+DOOM will run **bare-metal** without an operating system:
 
-We start at **Step 1.1: Behavioral Synchronous FIFO (`sync_fifo.vhd`)**.
-Let's build it cleanly together.
+1. **Toolchain:** `riscv32-unknown-elf-gcc`.
+2. **Minimal C Runtime:** Custom `crt0.s` (sets stack pointer `sp`, zeroes `.bss`, jumps to `main`) and a lean `libc` stub.
+3. **`doomgeneric` Porting Layer:**
+   Implement the 5 core hardware callbacks:
+   * `DG_Init()`: Initialize framebuffer address, timer, and UART registers.
+   * `DG_DrawFrame()`: Blit the 320×200 8-bit framebuffer to hardware video display memory.
+   * `DG_SleepMs(uint32_t ms)`: Spin-wait using the 64-bit hardware timer.
+   * `DG_GetTicksMs()`: Query the hardware timer in milliseconds.
+   * `DG_GetKey(int *pressed, unsigned char *key)`: Read scancodes from the Phase 2 UART RX FIFO.
+
+---
+
+## 9. Progress Tracking Checklist
+
+### Phase 1: FIFOs & CDC
+- [ ] 1.1 Pure Behavioral Synchronous FIFO (`sync_fifo.vhd`)
+- [ ] 1.2 First-Word Fall-Through & Skid Buffer (`sync_fifo_fwft.vhd`, `skid_buffer.vhd`)
+- [ ] 1.3 Asynchronous Dual-Clock FIFO (`async_fifo.vhd`)
+- [ ] 1.4 Automated Verification Suite (`tb_fifo.vhd`)
+- [ ] 1.5 Primitive Comparison & Vivado XDC Constraints
+
+### Phase 2: AXI4-Lite UART Controller
+- [ ] 2.1 Baud Rate Generator & 16x Oversampling RX FSM
+- [ ] 2.2 Serializer TX FSM with Hardware FIFO
+- [ ] 2.3 AXI4-Lite Register Slave Interface
+- [ ] 2.4 Hardware Verification on KR260 via USB-UART
+
+### Phase 3: RV32IM CPU & SoC
+- [ ] 3.1 Single-Cycle RV32I Core & Architectural Tests
+- [ ] 3.2 5-Stage Pipelined RV32I Core with Hazard Forwarding
+- [ ] 3.3 RV32M DSP48E2 Multiply/Divide Unit
+- [ ] 3.4 4 KB Direct-Mapped L1 I-Cache & AXI4 Burst Master
+- [ ] 3.5 Interconnect to KR260 PS DDR4 (`S_AXI_HP0_FPD`)
+- [ ] 3.6 Video Subsystem (Path A Pmod VGA or Path B PS DPDMA)
+- [ ] 3.7 Timer & Interrupt Controller Integration
+
+### Phase 4: Bare-Metal DOOM
+- [ ] 4.1 Bare-metal C Runtime & Linker Script
+- [ ] 4.2 UART `printf` Console & Input Bringup
+- [ ] 4.3 Video Framebuffer Driver Verification
+- [ ] 4.4 Port `doomgeneric` & Run DOOM at 35 FPS on KR260 Hardware
