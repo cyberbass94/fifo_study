@@ -1,2 +1,6 @@
 # Hermes agent internal state (plans/skills mirrors) — not project content
 .hermes/
+
+# GHDL simulation artifacts
+*.o
+*.cf

@@ -8,24 +8,20 @@ Windows host with AMD Design Tools). Legend: ✅ installed & verified ·
 
 | Tool | Where | Notes |
 |---|---|---|
-| ✅ agy CLI 1.5.24 | WSL (`/snap/bin/agy`) | Antigravity reviews; run in dedicated tmux window per AGENTS.md |
-| ✅ tmux | WSL | Required by AGENTS.md for agy + long sims |
-| ✅ git | WSL | Repo at `~/repos/fifo_study` |
+| ✅ `make` 4.4.1 | WSL | `make sim` template for self-checking TBs |
+| ✅ `ghdl` 5.0.1 (`ghdl-gcc`) | WSL | Primary VHDL sim; `--std=08`; emits GHW waveforms (verified 2026-12-06 / 2026-12-26) |
+| ✅ `gtkwave` 3.3.126 | WSL | Waveform viewer under WSLg |
+| ✅ `git` & `tmux` | WSL | Repo at `~/repos/fifo_study` |
 | ✅ Vivado 2025.2 + Vitis | Windows `/mnt/c/AMDDesignTools/2025.2/` | `hw_server`, `xsdb`, Vitis all live here; 2025.2 supports VHDL-2008 + K26/KR260 |
-| ✅ Obsidian journal | `docs/sessions/` | Session notes per AGENTS.md §5 |
+| ✅ Obsidian journal | `docs/sessions/` | Session notes per `AGENTS.md` §4 + vault sync |
+| ✅ Antigravity workspace skills | `.agents/skills/` | `fifo-study-workflow`, `plan-review-implement` (native subagents replace `tmux` + `agy` CLI loops) |
 
-## 2. Install in WSL now (apt — candidates verified present)
+## 2. Optional WSL tools
 
-```bash
-sudo apt install make ghdl-gcc gtkwave
-```
-
-| Tool | apt candidate | Why |
+| Tool | apt / pip | Why |
 |---|---|---|
-| 📦 make 4.4.1 | `make` | Plan's `make sim` template is the run-script pattern for all TBs |
-| 📦 ghdl-gcc 5.0.1 | `ghdl-gcc` | Primary VHDL sim; `--std=08` (plan item V7); emits GHW waveforms |
-| 📦 gtkwave 3.3.126 | `gtkwave` | Waveform viewer; runs under WSLg on Windows 11 |
-| 📦 yosys (optional) | `yosys` | Quick synth sanity + TerosHDL schematic/FSM backend |
+| 📦 `yosys` (optional) | `sudo apt install yosys` | Quick synth sanity + TerosHDL schematic/FSM backend |
+| 📦 `vsg` (optional) | `pip install vsg` | Optional upgrade for TerosHDL VHDL formatter (built-in standalone formatter already configured in `.vscode/settings.json`) |
 
 ## 3. RISC-V toolchain (Phase 3 / week-1 item V6)
 
